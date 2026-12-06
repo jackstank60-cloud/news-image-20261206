@@ -1,39 +1,34 @@
-#!/usr/bin/env python3
-"""Generate the entry image for the make.fun bounty
-"Sum up 6 December's world news in one image".
+"""Draw the 6 December 2026 world-news front page (1024x1024 PNG).
 
-Deterministic: no network, no clock, no randomness. Running this
-script twice writes byte-identical PNG files.
+Deterministic: no network, no clock, no randomness. The picture is a
+newspaper front page: a navy masthead with the date, then six story
+cards in a 2x3 grid, each with a coloured top bar, a round icon, a
+category label, a headline, a short body and a coloured stat line,
+plus a sources footer.
 
-Output: /output/entry.png when /output exists (the bounty harness),
-otherwise output/entry.png next to this file.
+Usage: python3 draw_entry.py [output.png]
+Default output is drawn.png in the current directory.
 """
 
 import math
-from pathlib import Path
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
+WIDTH = 1024
+HEIGHT = 1024
 
-# Colours (fixed)
-PAPER = (247, 243, 234)
-NAVY = (20, 33, 61)
-INK = (24, 24, 24)
-GREY = (90, 90, 90)
-CARD = (255, 255, 255)
-CARD_LINE = (210, 205, 192)
-RED = (178, 34, 34)
-TEAL = (0, 122, 110)
-BLUE = (32, 90, 160)
-AMBER = (176, 124, 0)
-PURPLE = (104, 68, 160)
-GREEN = (46, 125, 50)
+CREAM = (247, 243, 232)
+NAVY = (26, 35, 64)
+GOLD = (212, 175, 55)
+WHITE = (255, 255, 255)
+INK = (20, 20, 20)
+CARD_EDGE = (210, 205, 190)
+FOOTER_GREY = (100, 95, 80)
 
-FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
-SERIF_B = str(FONT_DIR / "DejaVuSerif-Bold.ttf")
-SANS = str(FONT_DIR / "DejaVuSans.ttf")
-SANS_B = str(FONT_DIR / "DejaVuSans-Bold.ttf")
+SERIF_BOLD = "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"
+SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
 def font(path, size):
@@ -41,152 +36,213 @@ def font(path, size):
 
 
 def wrap(draw, text, fnt, max_width):
-    """Greedy word wrap, deterministic."""
-    words = text.split()
-    lines, cur = [], ""
-    for word in words:
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_width:
-            cur = trial
-        else:
-            if cur:
-                lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
+    lines = []
+    for paragraph in text.split("\n"):
+        words = paragraph.split(" ")
+        line = ""
+        for word in words:
+            trial = word if not line else line + " " + word
+            if draw.textlength(trial, font=fnt) <= max_width:
+                line = trial
+            else:
+                if line:
+                    lines.append(line)
+                line = word
+        if line:
+            lines.append(line)
     return lines
 
 
-def draw_icon(draw, kind, cx, cy, r, colour):
-    """Simple geometric icon inside a coloured circle."""
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=colour)
-    w = (255, 255, 255)
-    if kind == "chart":  # bars
-        for i, h in enumerate((14, 24, 34)):
-            x0 = cx - 18 + i * 13
-            draw.rectangle([x0, cy + 16 - h, x0 + 8, cy + 16], fill=w)
-    elif kind == "rain":  # drop
-        draw.polygon([(cx, cy - 20), (cx + 13, cy + 2), (cx - 13, cy + 2)], fill=w)
-        draw.ellipse([cx - 13, cy - 2, cx + 13, cy + 18], fill=w)
-    elif kind == "burst":  # explosion / strike
-        pts = []
-        for i in range(12):
-            ang = i * 30
-            rad = 22 if i % 2 == 0 else 10
-            pts.append((cx + rad * math.cos(math.radians(ang)),
-                        cy + rad * math.sin(math.radians(ang))))
-        draw.polygon(pts, fill=w)
-    elif kind == "person":  # head + shoulders
-        draw.ellipse([cx - 9, cy - 19, cx + 9, cy - 1], fill=w)
-        draw.pieslice([cx - 17, cy - 2, cx + 17, cy + 24], 180, 360, fill=w)
-    elif kind == "chip":  # AI chip
-        draw.rectangle([cx - 14, cy - 14, cx + 14, cy + 14], outline=w, width=3)
-        draw.rectangle([cx - 5, cy - 5, cx + 5, cy + 5], fill=w)
-        for dx in (-18, 0, 18):
-            draw.line([cx + dx, cy - 14, cx + dx, cy - 20], fill=w, width=3)
-            draw.line([cx + dx, cy + 14, cx + dx, cy + 20], fill=w, width=3)
-    elif kind == "flame":  # fire
-        draw.polygon([(cx, cy - 21), (cx + 12, cy - 2), (cx + 15, cy + 10),
-                      (cx + 7, cy + 18), (cx - 7, cy + 18), (cx - 15, cy + 10),
-                      (cx - 12, cy - 2)], fill=w)
-    elif kind == "sun":  # sun with rays
-        draw.ellipse([cx - 11, cy - 11, cx + 11, cy + 11], fill=w)
+def star_points(cx, cy, outer, inner, points):
+    pts = []
+    step = math.pi / points
+    for i in range(points * 2):
+        radius = outer if i % 2 == 0 else inner
+        angle = -math.pi / 2 + i * step
+        pts.append((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+    return pts
+
+
+def draw_icon(draw, kind, cx, cy, colour):
+    draw.ellipse([cx - 30, cy - 30, cx + 30, cy + 30], fill=colour)
+    if kind == "compass":
+        draw.polygon(star_points(cx, cy, 21, 6, 4), fill=WHITE)
+    elif kind == "person":
+        draw.ellipse([cx - 9, cy - 17, cx + 9, cy + 1], fill=WHITE)
+        draw.chord([cx - 17, cy + 2, cx + 17, cy + 26], 180, 360, fill=WHITE)
+    elif kind == "star":
+        draw.polygon(star_points(cx, cy, 21, 8, 5), fill=WHITE)
+    elif kind == "flame":
+        draw.polygon(
+            [
+                (cx - 13, cy + 15),
+                (cx - 15, cy + 4),
+                (cx - 11, cy - 6),
+                (cx - 4, cy - 12),
+                (cx - 1, cy - 20),
+                (cx + 3, cy - 12),
+                (cx + 9, cy - 4),
+                (cx + 13, cy + 5),
+                (cx + 12, cy + 15),
+            ],
+            fill=WHITE,
+        )
+    elif kind == "chip":
+        draw.rectangle([cx - 13, cy - 13, cx + 13, cy + 13], outline=WHITE, width=3)
+        draw.rectangle([cx - 5, cy - 5, cx + 5, cy + 5], fill=WHITE)
+        for dx in (-7, 0, 7):
+            draw.line([cx + dx, cy - 20, cx + dx, cy - 13], fill=WHITE, width=3)
+            draw.line([cx + dx, cy + 13, cx + dx, cy + 20], fill=WHITE, width=3)
+        for dy in (-7, 0, 7):
+            draw.line([cx - 20, cy + dy, cx - 13, cy + dy], fill=WHITE, width=3)
+            draw.line([cx + 13, cy + dy, cx + 20, cy + dy], fill=WHITE, width=3)
+    elif kind == "sun":
+        draw.ellipse([cx - 10, cy - 10, cx + 10, cy + 10], fill=WHITE)
         for i in range(8):
-            ang = math.radians(i * 45)
-            x0 = cx + 15 * math.cos(ang)
-            y0 = cy + 15 * math.sin(ang)
-            x1 = cx + 22 * math.cos(ang)
-            y1 = cy + 22 * math.sin(ang)
-            draw.line([(x0, y0), (x1, y1)], fill=w, width=3)
+            angle = i * math.pi / 4
+            x0 = cx + 14 * math.cos(angle)
+            y0 = cy + 14 * math.sin(angle)
+            x1 = cx + 21 * math.cos(angle)
+            y1 = cy + 21 * math.sin(angle)
+            draw.line([x0, y0, x1, y1], fill=WHITE, width=3)
 
 
-CARDS = [
-    ("HORMUZ", "Five tankers burn in Hormuz",
-     "Iran says five oil tankers exploded and caught fire in the "
-     "Strait of Hormuz during ship-to-ship transfers; a US F-16 went "
-     "down nearby, its pilot rescued.",
-     "5 tankers ablaze", "burst", RED),
-    ("POLITICS", "Schumer to retire in 2028",
-     "Senate Democratic leader Chuck Schumer, 76, will not seek "
-     "re-election, ending a nearly 50-year career: \"It's time to "
-     "pass the torch.\"",
-     "Nearly 50 years in Congress", "person", BLUE),
-    ("GAZA", "Israel says Hamas chief killed",
-     "Israel says a strike in Gaza killed Hamas's military chief; "
-     "six people were reported dead in the attack.",
-     "6 killed in strike", "burst", PURPLE),
-    ("CHINA", "26 killed in Fujian tunnel fire",
-     "A truck caught fire inside a highway tunnel in Fujian, "
-     "killing 26 people in China's deadliest tunnel fire in "
-     "decades.",
-     "26 dead", "flame", AMBER),
-    ("TECH / AI", "AI models find encryption flaws",
-     "OpenAI and Anthropic say their unreleased AI models "
-     "independently found weaknesses in the maths behind internet "
-     "encryption.",
-     "2 labs, same warning", "chip", TEAL),
-    ("AUSTRALIA", "Australia swelters past 40C",
-     "A severe heatwave pushed temperatures above 40C across several "
-     "Australian states, with serious bushfire warnings issued.",
-     "40C+ heatwave", "sun", GREEN),
+STORIES = [
+    {
+        "icon": "compass",
+        "colour": (176, 58, 46),
+        "category": "HORMUZ",
+        "headline": "Five tankers burn in Hormuz",
+        "body": "Iran says five oil tankers exploded and caught fire in the "
+        "Strait of Hormuz during ship-to-ship transfers; a US F-16 went "
+        "down nearby, its pilot rescued.",
+        "stat": "5 tankers ablaze",
+    },
+    {
+        "icon": "person",
+        "colour": (46, 95, 163),
+        "category": "POLITICS",
+        "headline": "Schumer to retire in 2028",
+        "body": "Senate Democratic leader Chuck Schumer, 76, will not seek "
+        "re-election, ending a nearly 50-year career: \"It's time to pass "
+        "the torch.\"",
+        "stat": "Nearly 50 years in Congress",
+    },
+    {
+        "icon": "star",
+        "colour": (106, 63, 160),
+        "category": "GAZA",
+        "headline": "Israel says Hamas chief killed",
+        "body": "Israel says a strike in Gaza killed Hamas's military chief; "
+        "six people were reported dead in the attack.",
+        "stat": "6 killed in strike",
+    },
+    {
+        "icon": "flame",
+        "colour": (176, 132, 16),
+        "category": "CHINA",
+        "headline": "26 killed in Fujian tunnel fire",
+        "body": "A truck caught fire inside a highway tunnel in Fujian, "
+        "killing 26 people in China's deadliest tunnel fire in decades.",
+        "stat": "26 dead",
+    },
+    {
+        "icon": "chip",
+        "colour": (15, 118, 110),
+        "category": "TECH / AI",
+        "headline": "AI models find encryption flaws",
+        "body": "OpenAI and Anthropic say their unreleased AI models "
+        "independently found weaknesses in the maths behind internet "
+        "encryption.",
+        "stat": "2 labs, same warning",
+    },
+    {
+        "icon": "sun",
+        "colour": (46, 125, 50),
+        "category": "AUSTRALIA",
+        "headline": "Australia swelters past 40C",
+        "body": "A severe heatwave pushed temperatures above 40C across "
+        "several Australian states, with serious bushfire warnings issued.",
+        "stat": "40C+ heatwave",
+    },
 ]
 
 
+def draw_masthead(draw):
+    draw.rectangle([0, 0, WIDTH, 168], fill=NAVY)
+    kicker = font(SANS_BOLD, 27)
+    draw.text((48, 22), "THE WORLD IN ONE PAGE", font=kicker, fill=GOLD)
+    headline = font(SERIF_BOLD, 56)
+    draw.text((48, 54), "Sunday 6 December 2026", font=headline, fill=WHITE)
+    subline = font(SANS, 23)
+    draw.text(
+        (48, 124),
+        "Six stories that defined the day  |  World news, 6 Dec 2026",
+        font=subline,
+        fill=WHITE,
+    )
+    draw.rectangle([838, 26, 976, 142], outline=GOLD, width=3)
+    day = font(SERIF_BOLD, 60)
+    text = "6"
+    w = draw.textlength(text, font=day)
+    draw.text((907 - w / 2, 34), text, font=day, fill=WHITE)
+    month = font(SANS_BOLD, 22)
+    text = "DEC 2026"
+    w = draw.textlength(text, font=month)
+    draw.text((907 - w / 2, 104), text, font=month, fill=GOLD)
+
+
+def draw_card(draw, story, x, y):
+    card_w = 468
+    card_h = 224
+    colour = story["colour"]
+    draw.rectangle([x, y, x + card_w, y + card_h], fill=WHITE, outline=CARD_EDGE)
+    draw.rectangle([x, y, x + card_w, y + 8], fill=colour)
+    draw_icon(draw, story["icon"], x + 54, y + 58, colour)
+    label = font(SANS_BOLD, 21)
+    draw.text((x + 104, y + 24), story["category"], font=label, fill=colour)
+    head = font(SANS_BOLD, 30)
+    lines = wrap(draw, story["headline"], head, card_w - 128)
+    hy = y + 50
+    for line in lines:
+        draw.text((x + 104, hy), line, font=head, fill=INK)
+        hy += 35
+    body = font(SANS, 19)
+    lines = wrap(draw, story["body"], body, card_w - 48)
+    by = y + 128
+    for line in lines:
+        draw.text((x + 24, by), line, font=body, fill=INK)
+        by += 23
+    stat = font(SANS_BOLD, 23)
+    draw.text((x + 8, y + card_h + 6), story["stat"], font=stat, fill=colour)
+
+
+def draw_page():
+    image = Image.new("RGB", (WIDTH, HEIGHT), CREAM)
+    draw = ImageDraw.Draw(image)
+    draw_masthead(draw)
+    left = 32
+    right = 524
+    tops = [184, 442, 700]
+    for row, top in enumerate(tops):
+        draw_card(draw, STORIES[row * 2], left, top)
+        draw_card(draw, STORIES[row * 2 + 1], right, top)
+    footer = font(SANS, 19)
+    draw.text(
+        (32, 970),
+        "Sources: Jiji Press  \u2022  Reuters  \u2022  NYT  \u2022  CGTN  \u2022  AP  "
+        "\u2014  all events Sun 6 Dec 2026",
+        font=footer,
+        fill=FOOTER_GREY,
+    )
+    return image
+
+
 def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-
-    # --- Masthead ---
-    d.rectangle([0, 0, W, 168], fill=NAVY)
-    d.text((48, 22), "THE WORLD IN ONE PAGE", font=font(SANS_B, 26),
-           fill=(255, 214, 90))
-    d.text((48, 54), "Sunday 6 December 2026", font=font(SERIF_B, 50),
-           fill=(255, 255, 255))
-    d.text((48, 124), "Six stories that defined the day  |  World news, 6 Dec 2026",
-           font=font(SANS, 24), fill=(200, 208, 224))
-    # date badge, right side
-    d.rectangle([828, 28, 976, 140], outline=(255, 214, 90), width=3)
-    d.text((902, 44), "6", font=font(SERIF_B, 56), fill=(255, 255, 255),
-           anchor="ma")
-    d.text((902, 106), "DEC 2026", font=font(SANS_B, 20),
-           fill=(255, 214, 90), anchor="ma")
-
-    # --- Cards: 2 columns x 3 rows ---
-    margin, gap = 32, 16
-    cw = (W - 2 * margin - gap) // 2
-    ch = 252
-    top0 = 184
-    for i, (tag, head, body, stat, icon, colour) in enumerate(CARDS):
-        row, col = divmod(i, 2)
-        x0 = margin + col * (cw + gap)
-        y0 = top0 + row * (ch + gap)
-        x1, y1 = x0 + cw, y0 + ch
-        d.rectangle([x0, y0, x1, y1], fill=CARD, outline=CARD_LINE, width=2)
-        d.rectangle([x0, y0, x1, y0 + 8], fill=colour)
-        # icon
-        draw_icon(d, icon, x0 + 52, y0 + 62, 30, colour)
-        # tag + headline
-        d.text((x0 + 96, y0 + 26), tag, font=font(SANS_B, 20), fill=colour)
-        for j, line in enumerate(wrap(d, head, font(SANS_B, 27), cw - 112)):
-            d.text((x0 + 96, y0 + 52 + j * 32), line, font=font(SANS_B, 27),
-                   fill=INK)
-        # body
-        by = y0 + 118
-        for j, line in enumerate(wrap(d, body, font(SANS, 20), cw - 40)):
-            d.text((x0 + 20, by + j * 23), line, font=font(SANS, 20),
-                   fill=(52, 52, 52))
-        # stat strip
-        d.rectangle([x0, y1 - 38, x1, y1], fill=(244, 241, 234))
-        d.text((x0 + 20, y1 - 30), stat, font=font(SANS_B, 21), fill=colour)
-
-    # --- Footer (single line, inside the canvas) ---
-    fy = 192 + 3 * ch + 2 * gap + 18
-    d.text((48, fy), "Sources: Jiji Press  •  Reuters  •  NYT  •  CGTN  •  AP  —  all events Sun 6 Dec 2026",
-           font=font(SANS, 18), fill=GREY)
-
-    out = Path(__file__).resolve().parent / "entry.png"
-    img.save(out, format="PNG")
-    print(f"Wrote {out} ({out.stat().st_size} bytes)")
+    output = sys.argv[1] if len(sys.argv) > 1 else "drawn.png"
+    image = draw_page()
+    image.save(output, format="PNG")
+    print("wrote " + output)
 
 
 if __name__ == "__main__":
